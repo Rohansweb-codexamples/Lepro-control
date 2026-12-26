@@ -13,11 +13,11 @@ button,input{font:inherit}button{cursor:pointer}.shell{max-width:1180px;margin:a
 </head>
 <body><main class="shell">
 <header class="top"><div class="brand"><div class="logo">✳</div><div><h1>Lepro Control</h1><p>Your lights, your atmosphere.</p></div></div><div class="pill">S1 · 15 metres</div></header>
-<section class="hero"><div class="herohead"><div><div class="eyebrow">Your light space</div><h2>Set the mood.</h2><p>Lepro S1-15-UK · RGBIC LED strip</p></div><button class="power" id="power" aria-label="Toggle preview power">⏻</button></div><div class="herofoot"><span class="state" id="powerText">Sign in below to control your strip</span><span class="small">· Real cloud power control</span></div></section>
+<section class="hero"><div class="herohead"><div><div class="eyebrow">Your light space</div><h2>Set the mood.</h2><p>Lepro S1-15-UK · RGBIC LED strip</p></div><button class="power" id="power" aria-label="Toggle preview power">⏻</button></div><div class="herofoot"><span class="state" id="powerText">Sign in below to control your strip</span><span class="small">· Live Lepro control</span></div></section>
 <div class="grid">
 <section class="panel"><div class="rowline"><h3>Brightness</h3><span class="value" id="brightnessValue">75%</span></div><input class="range" id="brightness" type="range" min="1" max="100" value="75"><div class="scale"><span>Dim</span><span>Bright</span></div><div class="rowline" style="margin-top:26px"><h3>Choose a colour</h3><span class="value" id="hex">#FF7417</span></div><div class="colors" id="colors"></div><div class="colorcustom"><input id="customColor" type="color" value="#ff7417"><label for="customColor">Pick any colour</label></div></section>
-<section class="panel"><h3>Scenes & effects</h3><div class="effects" id="effects"><button class="effect active" data-effect="Warm glow">Warm glow<span>Cosy and relaxed</span></button><button class="effect" data-effect="Sunset">Sunset<span>Golden evening tones</span></button><button class="effect" data-effect="Ocean">Ocean<span>Cool flowing blues</span></button><button class="effect" data-effect="Aurora">Aurora<span>Colourful ambience</span></button><button class="effect" data-effect="Party">Party<span>Bright and lively</span></button><button class="effect" data-effect="Focus">Focus<span>Clear white light</span></button></div><p class="notice">These scene buttons currently change the dashboard preview only. They are not yet sending commands to the strip.</p></section>
-<section class="panel"><h3>Light segments</h3><div class="segment"><button class="active">All 15 m</button><button>Segment 1</button><button>Segment 2</button><button>Segment 3</button></div><p class="notice">Segment layout is a visual placeholder until we confirm how the S1 exposes its RGBIC zones.</p></section>
+<section class="panel"><h3>Scenes & effects</h3><div class="effects" id="effects"><button class="effect active" data-effect="Warm glow">Warm glow<span>Cosy and relaxed</span></button><button class="effect" data-effect="Sunset">Sunset<span>Golden evening tones</span></button><button class="effect" data-effect="Ocean">Ocean<span>Cool flowing blues</span></button><button class="effect" data-effect="Aurora">Aurora<span>Colourful ambience</span></button><button class="effect" data-effect="Party">Party<span>Bright and lively</span></button><button class="effect" data-effect="Focus">Focus<span>Clear white light</span></button></div><p class="notice">Scene presets are visual previews. Power, solid colour and brightness are sent to your Lepro strip.</p></section>
+<section class="panel"><h3>Light segments</h3><div class="segment"><button class="active">All 15 m</button><button>Segment 1</button><button>Segment 2</button><button>Segment 3</button></div><p class="notice">The S1-15 is controlled as a whole strip here. Individual segment control is not enabled yet.</p></section>
 <section class="panel" style="grid-column:1/-1">
 <h3>Bluetooth connection</h3>
 <div class="connect"><div><strong>Connect directly nearby</strong><p>Use Bluetooth from Chrome on your Android tablet. Keep the light controller powered on and stay nearby.</p></div><button class="action" id="connect" type="button">Find Bluetooth light</button></div>
@@ -45,29 +45,19 @@ let previewOn=null, selected='#ff7417';
 const palette=['#ff7417','#ff3b30','#ffb000','#ffe34d','#56c271','#00b8a9','#2588ff','#7357e8','#d64bd8','#ff83b5','#ffffff','#8b9aa8'];
 const colors=$('#colors');
 palette.forEach(c=>{const b=document.createElement('button');b.className='swatch'+(c===selected?' active':'');b.style.background=c;b.setAttribute('aria-label','Choose '+c);b.addEventListener('click',()=>setColor(c));colors.append(b)});
-function setColor(c){selected=c;$('#hex').textContent=c.toUpperCase();$('#customColor').value=c;document.querySelectorAll('.swatch').forEach(b=>b.classList.toggle('active',b.style.backgroundColor===hexToRgb(c)));$('#heroColor');}
+function setColor(c){selected=c;$('#hex').textContent=c.toUpperCase();$('#customColor').value=c;document.querySelectorAll('.swatch').forEach(b=>b.classList.toggle('active',b.style.backgroundColor===hexToRgb(c)));sendLiveSettings();}
 function hexToRgb(h){const n=h.replace('#','');return 'rgb('+[0,2,4].map(i=>parseInt(n.slice(i,i+2),16)).join(', ')+')'}
 $('#customColor').addEventListener('input',e=>setColor(e.target.value));
-$('#brightness').addEventListener('input',e=>$('#brightnessValue').textContent=e.target.value+'%');
+$('#brightness').addEventListener('input',e=>{ $('#brightnessValue').textContent=e.target.value+'%'; sendLiveSettings(); });
 let leproSession=null;
-$('#power').addEventListener('click',async()=>{
-  if(!leproSession){$('#powerText').textContent=activeDevice?.gatt?.connected?'Bluetooth is connected — account sign-in is not needed, but direct Bluetooth power control is not implemented yet.':'Connect by Bluetooth for nearby mode, or sign in for cloud power control.';return;}
-  const desired=previewOn===true?false:true;
-  const button=$('#power'); button.disabled=true;
-  $('#powerText').textContent=desired?'Sending power-on command…':'Sending power-off command…';
-  try{
-    const response=await fetch('/api/lepro/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:leproSession.email,password:leproSession.password,deviceId:leproSession.deviceId,on:desired})});
-    const data=await response.json();
-    if(!response.ok)throw new Error(data.error||'The power command failed.');
-    previewOn=desired; $('#powerText').textContent=data.message;
-    button.style.opacity=previewOn?'1':'.55';
-    document.querySelector('.hero').style.filter=previewOn?'none':'grayscale(.75) brightness(.8)';
-  }catch(error){$('#powerText').textContent=error.message||'Could not control the strip.';}
-  finally{button.disabled=false;}
-});
+$('#power').addEventListener('click',()=>{ if(!leproSession){$('#powerText').textContent=activeDevice?.gatt?.connected?'Bluetooth connected, but direct Bluetooth light commands are not yet verified.':'Sign in to Lepro for live cloud control.';return;} sendLeproCommand(previewOn!==true); });
 document.querySelectorAll('.effect').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.effect').forEach(x=>x.classList.remove('active'));b.classList.add('active')}));
 document.querySelectorAll('.segment button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.segment button').forEach(x=>x.classList.remove('active'));b.classList.add('active')}));
 const SAVED_LEPRO_KEY='lepro-control-saved-account-v1';
+let liveSendTimer=null;
+function sendLiveSettings(){ if(!leproSession)return; clearTimeout(liveSendTimer); liveSendTimer=setTimeout(()=>sendLeproCommand(true),450); }
+async function sendLeproCommand(on){ if(!leproSession)return; const b=$('#power'); b.disabled=true; $('#powerText').textContent=on?'Sending colour/brightness to your strip…':'Turning your strip off…'; try{const response=await fetch('/api/lepro/power',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:leproSession.email,password:leproSession.password,deviceId:leproSession.deviceId,on,brightness:Math.round(Number($('#brightness').value)*10),color:selected})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Lepro command failed.');previewOn=on;$('#powerText').textContent=data.message;b.style.opacity=on?'1':'.55';document.querySelector('.hero').style.filter=on?'none':'grayscale(.75) brightness(.8)';}catch(e){$('#powerText').textContent=e.message||'Could not control the strip.';}finally{b.disabled=false;} }
+
 function restoreSavedLepro(){try{const saved=JSON.parse(localStorage.getItem(SAVED_LEPRO_KEY)||'null');if(!saved)return;$('#leproEmail').value=saved.email||'';$('#leproResult').textContent='Saved account: '+(saved.email||'Lepro account')+'\\nLast discovered: '+new Date(saved.savedAt).toLocaleString()+'\\n'+(saved.devices||[]).map(d=>'- '+d.name+' — '+d.model+(d.series?' ('+d.series+')':'')).join('\\n')+'\\n\\nThis remembers the account email and discovery result only. Sign in again to refresh the account session.';$('#savedAccountHint').textContent='Account details remembered on this device. Password not saved.';$('#forgetLepro').hidden=false;}catch(e){localStorage.removeItem(SAVED_LEPRO_KEY);}}
 restoreSavedLepro();
 $('#forgetLepro').addEventListener('click',()=>{localStorage.removeItem(SAVED_LEPRO_KEY);$('#leproEmail').value='';$('#leproPassword').value='';$('#leproResult').textContent='Saved account removed from this device.';$('#savedAccountHint').textContent='Your password will never be saved by this page.';$('#forgetLepro').hidden=true;});
