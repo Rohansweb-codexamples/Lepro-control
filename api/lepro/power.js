@@ -39,7 +39,7 @@ async function downloadPem(url, authHeaders) {
   return response.text();
 }
 
-function publishPower({ host, port, ca, cert, key, deviceId, on }) {
+function publishPower({ host, port, ca, cert, key, deviceId, on, brightness, color }) {
   return new Promise((resolve, reject) => {
     const clientId = "lepro-control-" + crypto.randomBytes(8).toString("hex");
     const client = mqtt.connect("mqtts://" + host + ":" + port, {
@@ -69,7 +69,7 @@ function publishPower({ host, port, ca, cert, key, deviceId, on }) {
       const payload = JSON.stringify({
         id: crypto.randomInt(0, 1000000000),
         t: Math.floor(Date.now() / 1000),
-        d: { d1: on ? 1 : 0 }
+        d: on ? { d1: 1, d2: 2, d52: brightness, d50: `N01:P10001${color}F2100010019U3V3000640000E1;` } : { d1: 0 }
       });
       client.publish("le/" + deviceId + "/prp/set", payload, { qos: 0 }, error => {
         clearTimeout(timeout);
@@ -93,6 +93,10 @@ module.exports = async function handler(req, res) {
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   const deviceId = typeof req.body?.deviceId === "string" ? req.body.deviceId : "";
   const on = req.body?.on;
+  const brightnessInput = Number(req.body?.brightness ?? 750);
+  const brightness = Number.isFinite(brightnessInput) ? Math.max(1, Math.min(1000, Math.round(brightnessInput))) : 750;
+  const rawColor = typeof req.body?.color === "string" ? req.body.color : "#FF7417";
+  const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor.slice(1).toUpperCase() : "FF7417";
   if (!email || !password || !deviceId || typeof on !== "boolean") {
     return res.status(400).json({ error: "Sign in and select your discovered Lepro strip first." });
   }
@@ -151,10 +155,10 @@ module.exports = async function handler(req, res) {
       cert,
       key: process.env.LEPRO_MQTT_CLIENT_KEY,
       deviceId,
-      on
+      on, brightness, color
     });
 
-    return res.status(200).json({ ok: true, on, message: on ? "Power-on command sent to Lepro." : "Power-off command sent to Lepro." });
+    return res.status(200).json({ ok: true, on, message: on ? "Light command sent to Lepro." : "Power-off command sent to Lepro." });
   } catch (error) {
     return res.status(502).json({ error: error.message || "Could not send the Lepro power command." });
   }
