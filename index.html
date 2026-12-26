@@ -40,7 +40,9 @@ button,input{font:inherit}button{cursor:pointer}.shell{max-width:1180px;margin:a
 </div><div class="footer">Lepro Control · Independent community dashboard · Not affiliated with Lepro</div>
 </main>
 <script>
-const $=s=>document.querySelector(s);\ndocument.querySelectorAll('.nav button').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('active'));btn.classList.add('active');document.getElementById(btn.dataset.target)?.scrollIntoView({behavior:'smooth',block:'start'});}));\nif('serviceWorker' in navigator && location.protocol==='https:'){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));}
+const $=s=>document.querySelector(s);
+document.querySelectorAll('.nav button').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('active'));btn.classList.add('active');document.getElementById(btn.dataset.target)?.scrollIntoView({behavior:'smooth',block:'start'});}));
+if('serviceWorker' in navigator && location.protocol==='https:'){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));}
 let previewOn=null, selected='#ff7417';
 const palette=['#ff7417','#ff3b30','#ffb000','#ffe34d','#56c271','#00b8a9','#2588ff','#7357e8','#d64bd8','#ff83b5','#ffffff','#8b9aa8'];
 const colors=$('#colors');
