@@ -1,0 +1,9 @@
+{
+  "name": "lepro-control",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone Lepro S1 light controller",
+  "dependencies": {
+    "mqtt": "5.14.1"
+  }
+}
