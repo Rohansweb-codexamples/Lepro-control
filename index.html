@@ -61,32 +61,24 @@ async function sendLeproCommand(on){ if(!leproSession)return; const b=$('#power'
 function restoreSavedLepro(){try{const saved=JSON.parse(localStorage.getItem(SAVED_LEPRO_KEY)||'null');if(!saved)return;$('#leproEmail').value=saved.email||'';$('#leproResult').textContent='Saved account: '+(saved.email||'Lepro account')+'\\nLast discovered: '+new Date(saved.savedAt).toLocaleString()+'\\n'+(saved.devices||[]).map(d=>'- '+d.name+' — '+d.model+(d.series?' ('+d.series+')':'')).join('\\n')+'\\n\\nThis remembers the account email and discovery result only. Sign in again to refresh the account session.';$('#savedAccountHint').textContent='Account details remembered on this device. Password not saved.';$('#forgetLepro').hidden=false;}catch(e){localStorage.removeItem(SAVED_LEPRO_KEY);}}
 restoreSavedLepro();
 $('#forgetLepro').addEventListener('click',()=>{localStorage.removeItem(SAVED_LEPRO_KEY);$('#leproEmail').value='';$('#leproPassword').value='';$('#leproResult').textContent='Saved account removed from this device.';$('#savedAccountHint').textContent='Your password will never be saved by this page.';$('#forgetLepro').hidden=true;});
-document.querySelector('#leproLogin').addEventListener('submit',async event=>{event.preventDefault();const button=document.querySelector('#leproSignIn');const result=document.querySelector('#leproResult');const email=document.querySelector('#leproEmail').value.trim();const password=document.querySelector('#leproPassword').value;button.disabled=true;button.textContent='Signing in…';result.textContent='Contacting Lepro securely and checking your account…';try{const response=await fetch('/api/lepro/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Lepro sign-in failed.');result.textContent=data.message+(data.devices?.length?'\n\n'+data.devices.map(d=>'- '+d.name+' — '+d.model+(d.series?' ('+d.series+')':'')+(d.online===true?' · online':d.online===false?' · offline':'')).join('\n'):'');if(data.devices?.length){
-  const chosen=data.devices.find(d=>String(d.series||'').toUpperCase().includes('S1-15')||String(d.model||'').toUpperCase().includes('S1-15'))||data.devices[0];
-  leproSession={email,password,deviceId:chosen.id};$('#deviceName').textContent=chosen.name;$('#deviceStatus').textContent=chosen.model+' · '+(chosen.online===true?'Online':chosen.online===false?'Offline':'Status unknown');$('#homeStatus').textContent='Account connected';
-  result.textContent+='\n\nSelected for power control: '+chosen.name+' ('+chosen.model+').';
-  $('#powerText').textContent='Ready to control '+chosen.name;
-}if($('#rememberLepro').checked){localStorage.setItem(SAVED_LEPRO_KEY,JSON.stringify({email,devices:data.devices||[],region:data.region||'',mqttAvailable:!!data.mqttAvailable,savedAt:Date.now()}));$('#savedAccountHint').textContent='Account email and discovered light saved on this device. Password not saved.';$('#forgetLepro').hidden=false;}else{localStorage.removeItem(SAVED_LEPRO_KEY);$('#savedAccountHint').textContent='Account not saved on this device.';$('#forgetLepro').hidden=true;}}else{$('#deviceName').textContent='No lights found yet';$('#deviceStatus').textContent='Lepro sign-in worked, but the account returned no devices.';$('#homeStatus').textContent='No devices';} }catch(error){result.textContent=error.message||'Could not connect to Lepro.'}finally{document.querySelector('#leproPassword').value='';button.disabled=false;button.textContent='Sign in & find my lights';}});let activeDevice=null;
-$('#connect').addEventListener('click',async()=>{
- const log=$('#connectionLog'),button=$('#connect');
- if(!window.isSecureContext){log.textContent='Bluetooth requires the secure HTTPS website. Open https://lepro-control.vercel.app/';return;}
- if(!navigator.bluetooth?.requestDevice){log.textContent='Web Bluetooth is unavailable in this browser. Open this page in Chrome on your Android tablet.';return;}
- if(activeDevice?.gatt?.connected){activeDevice.gatt.disconnect();return;}
- button.disabled=true;button.textContent='Searching…';log.textContent='Choose your Lepro controller in the Bluetooth device picker. Make sure it is powered on.';
+document.querySelector('#leproLogin').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const button=$('#leproSignIn'),result=$('#leproResult'),email=$('#leproEmail').value.trim(),password=$('#leproPassword').value;
+ button.disabled=true;button.textContent='Signing in…';result.textContent='Contacting Lepro securely and checking your account…';
  try{
-  const device=await navigator.bluetooth.requestDevice({acceptAllDevices:true});
-  activeDevice=device;
-  device.addEventListener('gattserverdisconnected',()=>{log.textContent='Disconnected from '+(device.name||'Bluetooth device')+'. Sign-in is available again for cloud control.';button.textContent='Find Bluetooth light';$('#accountPanel').hidden=false;$('#powerText').textContent='Bluetooth disconnected. Sign in for cloud control.';});
-  button.textContent='Connecting…';log.textContent='Selected '+(device.name||'unnamed device')+'. Connecting nearby…';
-  await Promise.race([device.gatt.connect(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Bluetooth connection timed out. Move closer to the controller and try again.')),15000))]);
-  log.textContent='Bluetooth connected to '+(device.name||'your selected device')+'. Nearby mode is active — you do not need to sign in to Lepro. Direct S1 light-control commands still need the verified Bluetooth protocol.';
-  $('#accountPanel').hidden=true;$('#powerText').textContent='Bluetooth connected · Lepro sign-in not required';
-  button.textContent='Disconnect Bluetooth';
- }catch(e){
-  if(activeDevice?.gatt?.connected)activeDevice.gatt.disconnect();
-  activeDevice=null;
-  log.textContent=e.name==='NotFoundError'?'No device selected. Try again with the strip powered on.':(e.message||'Bluetooth connection failed.');
-  button.textContent='Find Bluetooth light';
- }finally{button.disabled=false;}
+  const response=await fetch('/api/lepro/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+  const data=await response.json();if(!response.ok)throw new Error(data.error||'Lepro sign-in failed.');
+  result.textContent=data.message+(data.devices?.length?'\\n\\n'+data.devices.map(d=>'- '+d.name+' — '+d.model+(d.series?' ('+d.series+')':'')+(d.online===true?' · online':d.online===false?' · offline':'')).join('\\n'):'');
+  if(data.devices?.length){
+   const chosen=data.devices.find(d=>String(d.series||'').toUpperCase().includes('S1-15')||String(d.model||'').toUpperCase().includes('S1-15'))||data.devices[0];
+   leproSession={email,password,deviceId:chosen.id};
+   $('#deviceName').textContent=chosen.name;$('#deviceStatus').textContent=chosen.model+' · '+(chosen.online===true?'Online':chosen.online===false?'Offline':'Status unknown');$('#homeStatus').textContent='Account connected';
+   result.textContent+='\\n\\nSelected for power control: '+chosen.name+' ('+chosen.model+').';
+   $('#powerText').textContent='Ready to control '+chosen.name;
+  }else{$('#deviceName').textContent='No lights found yet';$('#deviceStatus').textContent='Lepro sign-in worked, but the account returned no devices.';$('#homeStatus').textContent='No devices';}
+  if($('#rememberLepro').checked){localStorage.setItem(SAVED_LEPRO_KEY,JSON.stringify({email,devices:data.devices||[],region:data.region||'',mqttAvailable:!!data.mqttAvailable,savedAt:Date.now()}));$('#savedAccountHint').textContent='Account email and discovered light saved on this device. Password not saved.';$('#forgetLepro').hidden=false;}
+  else{localStorage.removeItem(SAVED_LEPRO_KEY);$('#savedAccountHint').textContent='Account not saved on this device.';$('#forgetLepro').hidden=true;}
+ }catch(error){result.textContent=error.message||'Could not connect to Lepro.';}
+ finally{$('#leproPassword').value='';button.disabled=false;button.textContent='Sign in & find my lights';}
 });
 </script></body></html>
