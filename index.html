@@ -19,6 +19,12 @@ button,input{font:inherit}button{cursor:pointer}.shell{max-width:1180px;margin:a
 <section class="panel"><h3>Scenes & effects</h3><div class="effects" id="effects"><button class="effect active" data-effect="Warm glow">Warm glow<span>Cosy and relaxed</span></button><button class="effect" data-effect="Sunset">Sunset<span>Golden evening tones</span></button><button class="effect" data-effect="Ocean">Ocean<span>Cool flowing blues</span></button><button class="effect" data-effect="Aurora">Aurora<span>Colourful ambience</span></button><button class="effect" data-effect="Party">Party<span>Bright and lively</span></button><button class="effect" data-effect="Focus">Focus<span>Clear white light</span></button></div><p class="notice">These scene buttons currently change the dashboard preview only. They are not yet sending commands to the strip.</p></section>
 <section class="panel"><h3>Light segments</h3><div class="segment"><button class="active">All 15 m</button><button>Segment 1</button><button>Segment 2</button><button>Segment 3</button></div><p class="notice">Segment layout is a visual placeholder until we confirm how the S1 exposes its RGBIC zones.</p></section>
 <section class="panel" style="grid-column:1/-1">
+<h3>Bluetooth connection</h3>
+<div class="connect"><div><strong>Connect directly nearby</strong><p>Use Bluetooth from Chrome on your Android tablet. Keep the light controller powered on and stay nearby.</p></div><button class="action" id="connect" type="button">Find Bluetooth light</button></div>
+<div class="log" id="connectionLog" role="status">Bluetooth not connected. Tap “Find Bluetooth light” to open the nearby-device picker.</div>
+<p class="notice">Bluetooth discovery is being added separately from cloud control. The S1 Bluetooth command format is not yet verified, so this connection step will not send guessed commands or change your lights.</p>
+</section>
+<section class="panel" style="grid-column:1/-1">
 <h3>Connect your Lepro account</h3>
 <p class="notice" style="margin-top:-7px">Secure account check. Your password is sent to this site's server endpoint for sign-in and is not saved by this page. Your password stays in page memory only while this tab is open. It is not saved to local storage.</p>
 <form id="leproLogin" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:15px">
@@ -71,5 +77,25 @@ document.querySelector('#leproLogin').addEventListener('submit',async event=>{ev
   result.textContent+='\n\nSelected for power control: '+chosen.name+' ('+chosen.model+').';
   $('#powerText').textContent='Ready to control '+chosen.name;
 }if($('#rememberLepro').checked){localStorage.setItem(SAVED_LEPRO_KEY,JSON.stringify({email,devices:data.devices||[],region:data.region||'',mqttAvailable:!!data.mqttAvailable,savedAt:Date.now()}));$('#savedAccountHint').textContent='Account email and discovered light saved on this device. Password not saved.';$('#forgetLepro').hidden=false;}else{localStorage.removeItem(SAVED_LEPRO_KEY);$('#savedAccountHint').textContent='Account not saved on this device.';$('#forgetLepro').hidden=true;}}catch(error){result.textContent=error.message||'Could not connect to Lepro.'}finally{document.querySelector('#leproPassword').value='';button.disabled=false;button.textContent='Sign in & find my lights';}});let activeDevice=null;
-$('#connect').addEventListener('click',async()=>{const log=$('#connectionLog');const button=$('#connect');if(!('bluetooth' in navigator)){log.textContent='Bluetooth is not available in this browser. Try Chrome on Android over the HTTPS Vercel website.';return}if(!navigator.bluetooth.requestDevice){log.textContent='This browser does not support Web Bluetooth. Open the site in Chrome on Android.';return}button.disabled=true;button.textContent='Opening…';try{log.textContent='Opening Bluetooth device picker…';const device=await navigator.bluetooth.requestDevice({acceptAllDevices:true});activeDevice=device;device.addEventListener('gattserverdisconnected',()=>{log.textContent='Bluetooth device disconnected.';button.disabled=false;button.textContent='Connect'});log.textContent='Selected: '+(device.name||'Unnamed Bluetooth device')+'. Trying to connect (15-second limit)…';button.textContent='Connecting…';const server=await Promise.race([device.gatt.connect(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Connection timed out after 15 seconds. The controller did not complete the Bluetooth connection.')),15000))]);log.textContent='Connected to '+(device.name||'unnamed device')+'. Checking accessible GATT services…';let services=[];try{services=await server.getPrimaryServices()}catch(e){log.textContent='Bluetooth connected, but Chrome cannot list services without the correct service UUIDs. No light commands have been sent. We need the S1 Bluetooth protocol.';return}if(!services.length){log.textContent='Connected, but no accessible GATT services were exposed. We still need the S1 service UUIDs and protocol before sending commands.';return}log.textContent='Connected to '+(device.name||'device')+'. Accessible services: '+services.map(s=>s.uuid).join(', ')+'. Discovery only; no commands have been sent.'}catch(e){if(activeDevice?.gatt?.connected)activeDevice.gatt.disconnect();log.textContent=e.name==='NotFoundError'?'No device selected. Try again when the strip is powered on.':e.message||'Bluetooth connection failed.'}finally{button.disabled=false;button.textContent='Connect'}}); 
+$('#connect').addEventListener('click',async()=>{
+ const log=$('#connectionLog'),button=$('#connect');
+ if(!window.isSecureContext){log.textContent='Bluetooth requires the secure HTTPS website. Open https://lepro-control.vercel.app/';return;}
+ if(!navigator.bluetooth?.requestDevice){log.textContent='Web Bluetooth is unavailable in this browser. Open this page in Chrome on your Android tablet.';return;}
+ if(activeDevice?.gatt?.connected){activeDevice.gatt.disconnect();return;}
+ button.disabled=true;button.textContent='Searching…';log.textContent='Choose your Lepro controller in the Bluetooth device picker. Make sure it is powered on.';
+ try{
+  const device=await navigator.bluetooth.requestDevice({acceptAllDevices:true});
+  activeDevice=device;
+  device.addEventListener('gattserverdisconnected',()=>{log.textContent='Disconnected from '+(device.name||'Bluetooth device')+'.';button.textContent='Find Bluetooth light';});
+  button.textContent='Connecting…';log.textContent='Selected '+(device.name||'unnamed device')+'. Connecting nearby…';
+  await Promise.race([device.gatt.connect(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Bluetooth connection timed out. Move closer to the controller and try again.')),15000))]);
+  log.textContent='Bluetooth connected to '+(device.name||'your selected device')+'. The browser link is active. S1 light-control commands still need the verified Bluetooth protocol; no unverified commands were sent.';
+  button.textContent='Disconnect Bluetooth';
+ }catch(e){
+  if(activeDevice?.gatt?.connected)activeDevice.gatt.disconnect();
+  activeDevice=null;
+  log.textContent=e.name==='NotFoundError'?'No device selected. Try again with the strip powered on.':(e.message||'Bluetooth connection failed.');
+  button.textContent='Find Bluetooth light';
+ }finally{button.disabled=false;}
+});
 </script></body></html>
