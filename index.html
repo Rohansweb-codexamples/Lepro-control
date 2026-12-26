@@ -24,7 +24,7 @@ button,input{font:inherit}button{cursor:pointer}.shell{max-width:1180px;margin:a
 <div class="log" id="connectionLog" role="status">Bluetooth not connected. Tap “Find Bluetooth light” to open the nearby-device picker.</div>
 <p class="notice">Bluetooth discovery is being added separately from cloud control. The S1 Bluetooth command format is not yet verified, so this connection step will not send guessed commands or change your lights.</p>
 </section>
-<section class="panel" style="grid-column:1/-1">
+<section class="panel" id="accountPanel" style="grid-column:1/-1">
 <h3>Connect your Lepro account</h3>
 <p class="notice" style="margin-top:-7px">Secure account check. Your password is sent to this site's server endpoint for sign-in and is not saved by this page. Your password stays in page memory only while this tab is open. It is not saved to local storage.</p>
 <form id="leproLogin" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:15px">
@@ -51,7 +51,7 @@ $('#customColor').addEventListener('input',e=>setColor(e.target.value));
 $('#brightness').addEventListener('input',e=>$('#brightnessValue').textContent=e.target.value+'%');
 let leproSession=null;
 $('#power').addEventListener('click',async()=>{
-  if(!leproSession){$('#powerText').textContent='Sign in and discover your strip below first.';return;}
+  if(!leproSession){$('#powerText').textContent=activeDevice?.gatt?.connected?'Bluetooth is connected — account sign-in is not needed, but direct Bluetooth power control is not implemented yet.':'Connect by Bluetooth for nearby mode, or sign in for cloud power control.';return;}
   const desired=previewOn===true?false:true;
   const button=$('#power'); button.disabled=true;
   $('#powerText').textContent=desired?'Sending power-on command…':'Sending power-off command…';
@@ -86,10 +86,11 @@ $('#connect').addEventListener('click',async()=>{
  try{
   const device=await navigator.bluetooth.requestDevice({acceptAllDevices:true});
   activeDevice=device;
-  device.addEventListener('gattserverdisconnected',()=>{log.textContent='Disconnected from '+(device.name||'Bluetooth device')+'.';button.textContent='Find Bluetooth light';});
+  device.addEventListener('gattserverdisconnected',()=>{log.textContent='Disconnected from '+(device.name||'Bluetooth device')+'. Sign-in is available again for cloud control.';button.textContent='Find Bluetooth light';$('#accountPanel').hidden=false;$('#powerText').textContent='Bluetooth disconnected. Sign in for cloud control.';});
   button.textContent='Connecting…';log.textContent='Selected '+(device.name||'unnamed device')+'. Connecting nearby…';
   await Promise.race([device.gatt.connect(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Bluetooth connection timed out. Move closer to the controller and try again.')),15000))]);
-  log.textContent='Bluetooth connected to '+(device.name||'your selected device')+'. The browser link is active. S1 light-control commands still need the verified Bluetooth protocol; no unverified commands were sent.';
+  log.textContent='Bluetooth connected to '+(device.name||'your selected device')+'. Nearby mode is active — you do not need to sign in to Lepro. Direct S1 light-control commands still need the verified Bluetooth protocol.';
+  $('#accountPanel').hidden=true;$('#powerText').textContent='Bluetooth connected · Lepro sign-in not required';
   button.textContent='Disconnect Bluetooth';
  }catch(e){
   if(activeDevice?.gatt?.connected)activeDevice.gatt.disconnect();
