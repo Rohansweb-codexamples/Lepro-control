@@ -19,13 +19,13 @@ button,input{font:inherit}button{cursor:pointer}.shell{max-width:1180px;margin:a
 <section class="panel page" id="scenes"><h3>Scenes & effects</h3><div class="effects" id="effects"><button class="effect active" data-effect="Warm glow">Warm glow<span>Cosy and relaxed</span></button><button class="effect" data-effect="Sunset">Sunset<span>Golden evening tones</span></button><button class="effect" data-effect="Ocean">Ocean<span>Cool flowing blues</span></button><button class="effect" data-effect="Aurora">Aurora<span>Colourful ambience</span></button><button class="effect" data-effect="Party">Party<span>Bright and lively</span></button><button class="effect" data-effect="Focus">Focus<span>Clear white light</span></button></div><p class="notice">Scene presets are visual previews. Power, solid colour and brightness are sent to your Lepro strip.</p></section>
 <section class="panel page" id="rooms"><h3>Rooms</h3><div class="roomgrid"><div class="roomcard"><span>⌂</span><strong>Living room</strong><small>Room assignment coming next</small></div><div class="roomcard"><span>▱</span><strong>Bedroom</strong><small>No lights assigned</small></div><div class="roomcard"><span>☼</span><strong>Kitchen</strong><small>No lights assigned</small></div><div class="roomcard"><span>＋</span><strong>More rooms</strong><small>Room management is next</small></div></div></section><section class="panel"><h3>Light segments</h3><div class="segment"><button class="active">All 15 m</button><button>Segment 1</button><button>Segment 2</button><button>Segment 3</button></div><p class="notice">The S1-15 is controlled as a whole strip here. Individual segment control is not enabled yet.</p></section>
 <section class="panel" style="grid-column:1/-1">
-<h3>Bluetooth connection</h3>
-<div class="connect"><div><strong>Connect directly nearby</strong><p>Use Bluetooth from Chrome on your Android tablet. Keep the light controller powered on and stay nearby.</p></div><button class="action" id="connect" type="button">Find Bluetooth light</button></div>
-<div class="log" id="connectionLog" role="status">Bluetooth not connected. Tap “Find Bluetooth light” to open the nearby-device picker.</div>
-<p class="notice">Bluetooth discovery is being added separately from cloud control. The S1 Bluetooth command format is not yet verified, so this connection step will not send guessed commands or change your lights.</p>
+<h3>Device identification</h3>
+<p class="notice" style="margin-top:-6px">Only devices returned by your signed-in Lepro account can be selected here. Nearby Bluetooth names such as “LP” are not reliable proof that a device is your S1 strip, so this app will not guess.</p>
+<div class="log" role="status">Bluetooth control is disabled until the S1-15 Bluetooth protocol is verified. Use Lepro account discovery below.</div>
 </section>
 <section class="panel" id="accountPanel" style="grid-column:1/-1">
 <h3>Connect your Lepro account</h3>
+<p class="notice" style="margin-top:-7px"><a href="https://www.lepro.co.uk/pages/app-download" target="_blank" rel="noopener" style="color:#bd4b17;font-weight:800">Open the official Lepro app download page ↗</a> · Use the Lepro app to check the exact device name and model shown in your home.</p>
 <p class="notice" style="margin-top:-7px">Secure account check. Your password is sent to this site's server endpoint for sign-in and is not saved by this page. Your password stays in page memory only while this tab is open. It is not saved to local storage.</p>
 <form id="leproLogin" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:15px">
 <label style="font-size:12px;color:#876b5a">Lepro account email<input id="leproEmail" type="email" autocomplete="username" required placeholder="Email used in the Lepro app" style="display:block;width:100%;margin-top:6px;padding:13px;border:1px solid #e8d4c4;border-radius:12px;background:white;color:#24160f"></label>
@@ -34,6 +34,7 @@ button,input{font:inherit}button{cursor:pointer}.shell{max-width:1180px;margin:a
 <button class="action" id="leproSignIn" type="submit" style="grid-column:1/-1">Sign in &amp; find my lights</button>
 </form>
 <div class="log" id="leproResult" role="status">Not signed in. Enter your Lepro account details when you open the deployed website.</div>
+<div id="deviceChoices" style="display:grid;gap:9px;margin-top:12px"></div>
 <div class="rowline" style="margin-top:10px;gap:10px"><span class="notice" id="savedAccountHint" style="margin:0">Your password will never be saved by this page.</span><button class="action secondary" id="forgetLepro" type="button" hidden>Forget saved account</button></div>
 </section>
 
@@ -52,7 +53,9 @@ function hexToRgb(h){const n=h.replace('#','');return 'rgb('+[0,2,4].map(i=>pars
 $('#customColor').addEventListener('input',e=>setColor(e.target.value));
 $('#brightness').addEventListener('input',e=>{ $('#brightnessValue').textContent=e.target.value+'%'; sendLiveSettings(); });
 let leproSession=null;
-$('#power').addEventListener('click',()=>{ if(!leproSession){$('#powerText').textContent=activeDevice?.gatt?.connected?'Bluetooth connected, but direct Bluetooth light commands are not yet verified.':'Sign in to Lepro for live cloud control.';return;} sendLeproCommand(previewOn!==true); });
+let leproCredentials=null;
+let discoveredDevices=[];
+$('#power').addEventListener('click',()=>{ if(!leproSession){$('#powerText').textContent='Sign in and select the correct Lepro light first.';return;} sendLeproCommand(previewOn!==true); });
 document.querySelectorAll('.effect').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.effect').forEach(x=>x.classList.remove('active'));b.classList.add('active')}));
 document.querySelectorAll('.segment button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.segment button').forEach(x=>x.classList.remove('active'));b.classList.add('active')}));
 const SAVED_LEPRO_KEY='lepro-control-saved-account-v1';
@@ -71,13 +74,39 @@ document.querySelector('#leproLogin').addEventListener('submit',async event=>{
   const response=await fetch('/api/lepro/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
   const data=await response.json();if(!response.ok)throw new Error(data.error||'Lepro sign-in failed.');
   result.textContent=data.message+(data.devices?.length?'\\n\\n'+data.devices.map(d=>'- '+d.name+' — '+d.model+(d.series?' ('+d.series+')':'')+(d.online===true?' · online':d.online===false?' · offline':'')).join('\\n'):'');
-  if(data.devices?.length){
-   const chosen=data.devices.find(d=>String(d.series||'').toUpperCase().includes('S1-15')||String(d.model||'').toUpperCase().includes('S1-15'))||data.devices[0];
-   leproSession={email,password,deviceId:chosen.id};
-   $('#deviceName').textContent=chosen.name;$('#deviceStatus').textContent=chosen.model+' · '+(chosen.online===true?'Online':chosen.online===false?'Offline':'Status unknown');$('#homeStatus').textContent='Account connected';
-   result.textContent+='\\n\\nSelected for power control: '+chosen.name+' ('+chosen.model+').';
-   $('#powerText').textContent='Ready to control '+chosen.name;
-  }else{$('#deviceName').textContent='No lights found yet';$('#deviceStatus').textContent='Lepro sign-in worked, but the account returned no devices.';$('#homeStatus').textContent='No devices';}
+  leproCredentials={email,password};
+  leproSession=null;
+  discoveredDevices=data.devices||[];
+  $('#deviceChoices').replaceChildren();
+  if(discoveredDevices.length){
+   $('#deviceName').textContent='Choose your light';
+   $('#deviceStatus').textContent='Found '+discoveredDevices.length+' device(s). Compare the name/model with the device shown in your official Lepro app, then select the matching one.';
+   $('#homeStatus').textContent='Choose device';
+   discoveredDevices.forEach((device,index)=>{
+    const choice=document.createElement('button');
+    choice.type='button';choice.className='effect';choice.style.textAlign='left';
+    choice.innerHTML='<strong></strong><span></span>';
+    choice.querySelector('strong').textContent=(device.name||'Lepro device')+' · '+(device.model||'Model unknown');
+    choice.querySelector('span').textContent='ID: '+(device.id||'missing')+' · '+(device.online===true?'Online':device.online===false?'Offline':'Status unknown')+' · Tap to select';
+    choice.addEventListener('click',()=>{
+     if(!device.id){$('#leproResult').textContent='This device has no device ID, so it cannot be controlled.';return;}
+     leproSession={...leproCredentials,deviceId:device.id};
+     $('#deviceName').textContent=device.name||'Lepro device';
+     $('#deviceStatus').textContent=(device.model||'Model unknown')+' · '+(device.online===true?'Online':device.online===false?'Offline':'Status unknown');
+     $('#homeStatus').textContent='Device selected';
+     $('#powerText').textContent='Selected '+(device.name||'Lepro device')+'. Check it is your S1 strip before pressing power.';
+     document.querySelectorAll('#deviceChoices button').forEach(x=>x.classList.remove('active'));
+     choice.classList.add('active');
+     $('#leproResult').textContent='Selected '+(device.name||'Lepro device')+'. No light command has been sent yet.';
+    });
+    $('#deviceChoices').append(choice);
+   });
+   result.textContent+='\\n\\nSelect the S1-15 by matching its name/model with the official Lepro app. No device has been selected automatically.';
+   $('#powerText').textContent='Select your S1-15 before sending commands.';
+  }else{
+   $('#deviceName').textContent='No lights found yet';$('#deviceStatus').textContent='Lepro sign-in worked, but the account returned no devices.';$('#homeStatus').textContent='No devices';
+   $('#powerText').textContent='No device is selected.';
+  }
   if($('#rememberLepro').checked){localStorage.setItem(SAVED_LEPRO_KEY,JSON.stringify({email,devices:data.devices||[],region:data.region||'',mqttAvailable:!!data.mqttAvailable,savedAt:Date.now()}));$('#savedAccountHint').textContent='Account email and discovered light saved on this device. Password not saved.';$('#forgetLepro').hidden=false;}
   else{localStorage.removeItem(SAVED_LEPRO_KEY);$('#savedAccountHint').textContent='Account not saved on this device.';$('#forgetLepro').hidden=true;}
  }catch(error){result.textContent=error.message||'Could not connect to Lepro.';}
